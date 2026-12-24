@@ -1,0 +1,20 @@
+# License server only (the bot itself runs on the buyer's computer).
+services:
+  - type: web
+    name: bot-license-server
+    runtime: python
+    plan: starter            # a persistent disk needs a paid plan
+    buildCommand: pip install -r license_server/requirements.txt
+    startCommand: uvicorn license_server.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    disk:
+      name: licenses
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: LICENSE_DB
+        value: /var/data/licenses.db
+      - key: LICENSE_SIGNING_KEY
+        sync: false
+      - key: LICENSE_ADMIN_TOKEN
+        sync: false

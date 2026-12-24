@@ -1,0 +1,32 @@
+# Mode demonstration : le bot simule les achats/ventes avec les vrais prix,
+# sans depenser de BNB. Passe a false seulement apres avoir observe le bot.
+dry_run: true
+
+# Noeud BNB Chain. Le public marche ; un noeud prive (NodeReal, Ankr...) est plus rapide.
+rpc_url: https://bsc-dataseed.bnbchain.org
+
+# Montant par achat, en BNB
+buy_amount_bnb: 0.01
+# Nombre max de tokens detenus en meme temps
+max_open_positions: 3
+
+# Liquidite du pool (cote BNB) exigee avant d'acheter. Trop bas = rug facile.
+min_liquidity_bnb: 5
+max_liquidity_bnb: 0          # 0 = pas de maximum
+# Combien de temps on attend qu'une nouvelle paire recoive de la liquidite
+watch_window_minutes: 10
+
+# Anti-arnaque (honeypot.is) : taxes max acceptees
+max_buy_tax_percent: 10
+max_sell_tax_percent: 10
+
+# Sortie
+take_profit_percent: 50       # vend a +50 %
+stop_loss_percent: 25         # vend a -25 %
+max_hold_minutes: 60          # vend apres 60 min quoi qu'il arrive
+slippage_percent: 15
+
+# Securite : plus aucun achat dans la journee apres cette perte (les ventes continuent)
+daily_loss_limit_bnb: 0.05
+
+poll_seconds: 2

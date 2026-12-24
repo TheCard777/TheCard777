@@ -1,0 +1,7 @@
+.env
+.license_cache.json
+positions.json
+logs/
+.venv/
+__pycache__/
+*.db
