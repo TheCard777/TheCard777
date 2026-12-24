@@ -239,7 +239,7 @@ class Engine:
         if now - self._last_heartbeat < HEARTBEAT_SECONDS:
             return
         self._last_heartbeat = now
-        status = "achats en pause (licence)" if not self.license_ok() else "actif"
+        status = "actif"
         logger.info(
             "Bot %s — %d paire(s) surveillee(s), %d position(s) ouverte(s), resultat du jour %+.5f BNB",
             status, len(self.watch), len(self.book.positions), self.book.realised_bnb,

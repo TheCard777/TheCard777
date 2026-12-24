@@ -1,3 +1,2 @@
-# Filled in by the seller before handing out the bot (see LICENCE_VENDEUR.md).
-LICENSE_SERVER_URL = ""
-LICENSE_PUBLIC_KEY = ""
+# Public key of the seller (checks activation keys, cannot create them).
+LICENSE_PUBLIC_KEY = "QOWIKUC1I77WOqFUGGj6gbigUvYiw3ZdNZ0YdsFFnJg="

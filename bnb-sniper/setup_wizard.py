@@ -1,5 +1,5 @@
-"""Setup: asks the license key (and, for real mode, the bot wallet's private
-key) and writes .env. English on screen: the buyer reads it."""
+"""Setup: asks (optionally) the bot wallet's private key and writes .env.
+English on screen: the buyer reads it. Activation happens at first start."""
 from __future__ import annotations
 
 import getpass
@@ -76,12 +76,7 @@ def main() -> None:
     if env.exists() and input("A configuration already exists. Replace it? (y/n) [n] ").strip().lower() not in ("y", "yes", "o", "oui"):
         print("Configuration kept.")
         return
-    print("\nPaste with right click, Shift+Insert or Ctrl+V.")
-    license_key = ""
-    while not license_key:
-        license_key = ask("License key (from your seller): ").upper()
-    print(f"  -> received ({len(license_key)} characters)")
-
+    print("\nPaste with Ctrl+V or right click.")
     print("\nPrivate key of a wallet DEDICATED to the bot (never your main wallet).")
     print("Only needed for real trading. It never leaves this computer.")
     print("Press Enter to skip (demo mode only).")
@@ -93,9 +88,9 @@ def main() -> None:
         print("  !! That is not a private key (64 hexadecimal characters). Try again or press Enter.")
     if private_key:
         print(f"  -> received ({len(private_key)} characters)")
-    env.write_text(f"LICENSE_KEY={license_key}\nPRIVATE_KEY={private_key}\n", encoding="utf-8")
+    env.write_text(f"PRIVATE_KEY={private_key}\n", encoding="utf-8")
     print("\nSaved. The bot starts in DEMO mode (dry_run: true in config.yaml).")
-    print("Start it with: ./start.sh")
+    print("Start it with: start.bat")
 
 
 if __name__ == "__main__":

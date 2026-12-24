@@ -1,4 +1,4 @@
-"""BNB Chain sniper bot — entry point (./start.sh runs this)."""
+"""BNB Chain sniper bot — entry point (start.bat runs this)."""
 from __future__ import annotations
 
 import logging
@@ -10,8 +10,8 @@ from sniper import __version__
 from sniper.chain import Chain
 from sniper.config import ROOT_DIR, load_config
 from sniper.engine import Engine
-from sniper.license import LicenseClient
-from sniper.license_settings import LICENSE_PUBLIC_KEY, LICENSE_SERVER_URL
+from sniper.license import ensure_activated
+from sniper.license_settings import LICENSE_PUBLIC_KEY
 
 logger = logging.getLogger("sniper")
 
@@ -35,7 +35,7 @@ def main() -> int:
     try:
         config = load_config()
     except FileNotFoundError:
-        print("config.yaml introuvable. Lance d'abord : ./install.sh")
+        print("config.yaml introuvable. Lance d'abord : install.bat")
         return 1
     except ValueError as error:
         print(f"Probleme de configuration : {error}")
@@ -43,20 +43,12 @@ def main() -> int:
     setup_logging()
     logger.info("Sniper BNB Chain version %s", __version__)
 
-    license_client = LicenseClient(
-        LICENSE_SERVER_URL, LICENSE_PUBLIC_KEY, config.license_key,
-        ROOT_DIR / ".license_cache.json", app_version=__version__,
-    )
-    status = license_client.check()
-    if not status.ok:
-        logger.error("LICENCE : %s", status.message)
-        if status.reason == "device_limit":
-            logger.error("Le bot ne demarre pas sur cet appareil. Ton wallet et tes fonds ne sont pas touches.")
+    if not ensure_activated(ROOT_DIR / "activation.txt", LICENSE_PUBLIC_KEY):
         return 2
-    logger.info("Licence OK. %s", status.message if "cache" in status.message else "")
+    logger.info("Activation OK pour cet appareil.")
 
     chain = Chain(config.rpc_url, config.private_key if not config.dry_run else "")
-    engine = Engine(config, chain, ROOT_DIR / "positions.json", license_ok=license_client.is_ok)
+    engine = Engine(config, chain, ROOT_DIR / "positions.json")
     try:
         engine.start()
     except Exception as error:  # noqa: BLE001

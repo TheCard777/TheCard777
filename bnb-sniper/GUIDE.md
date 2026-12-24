@@ -4,29 +4,31 @@ The bot watches PancakeSwap for **brand-new tokens paired with BNB**, waits
 until real liquidity is added, checks the token is not a scam, buys a small
 amount, then sells automatically on take-profit, stop-loss or time limit.
 
-## License terms (read before using)
+## License (1 device)
 
-- Your license works on **1 device** (computer).
-- If the bot is started on **another device** with the same license key, that
-  other device is **blocked** with a message. The first device keeps working.
-- To use it on more devices, pay the **remaining balance** to your seller:
-  they unlock your license and the new device works right away.
-- Changed computer? Ask your seller to move the license to the new one.
-- The license check only sends your license key and an anonymous device
-  fingerprint. A block **never touches your wallet or your funds**: the bot
-  just stops buying (open positions are still sold normally).
+- The bot works on **1 computer**. At first start it shows a **device code**
+  (like `A1B2-C3D4-E5F6-0718`). Send it to your seller: you get an
+  **activation key**, paste it in the window. Done, it is saved.
+- On **another computer** the device code is different, so the bot stays
+  **blocked** there. To unlock it, pay the **remaining balance** to your
+  seller and send the new device code: you get a key for that computer too.
+- Nothing is sent over the internet for this. It **never touches your wallet
+  or your funds**.
 
-## Install (Windows: use Git Bash, like for other bots)
+## Install (Windows)
 
-1. Extract the zip (right click > Extract all).
-2. In the extracted folder, run `./install.sh`.
-3. Paste your **license key**. For real trading, paste the **private key of a
-   wallet dedicated to the bot** (create a new wallet in MetaMask or Trust
-   Wallet, fund it with a small amount of BNB). Never use your main wallet.
-4. Run `./start.sh`.
+1. Install Python from python.org (tick **"Add python.exe to PATH"**).
+2. Extract the zip (right click > Extract all).
+3. Double-click **`install.bat`**. Optionally paste the **private key of a
+   wallet dedicated to the bot** (needed only for real trading: create a new
+   wallet in MetaMask or Trust Wallet with a small amount of BNB). Never use
+   your main wallet.
+4. Double-click **`start.bat`**. The first time, send the device code to your
+   seller and paste the activation key you get back.
 
 The bot starts in **demo mode**: it uses real prices but spends nothing, and
 shows what it would have bought and sold. Watch it for a while first.
+To trade for real, set `dry_run: false` in `config.yaml`.
 
 ## Settings (`config.yaml`)
 

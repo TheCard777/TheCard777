@@ -1,30 +1,30 @@
-"""License check: 1 license = a limited number of devices (set by the seller).
+"""Offline device lock: the bot works only on the computer it was activated for.
 
-Sent to the license server: the license key and an anonymous device
-fingerprint (a hash), nothing else. The wallet's private key never leaves
-this computer.
+No server, no internet needed for the license:
+1. The bot shows a device code computed from this computer (e.g. A1B2-C3D4-E5F6-0718).
+2. The buyer sends it to the seller, who makes an activation key for that code
+   (seller page, with the seller's secret key).
+3. The key only matches that device code. On another computer the code is
+   different, so the bot stays blocked until the seller makes a key for it
+   (once the remaining balance is paid).
 
-The server's "ok" is signed. It is cached so a short server outage does not
-stop the bot: the cached "ok" stays valid for its lifetime (48 h by default).
+The bot only holds the PUBLIC key: it can check a key, never make one.
+Nothing is sent anywhere, and the wallet is never involved.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import platform
 import subprocess
 import sys
-import time
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 
-import requests
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-RECHECK_SECONDS = 6 * 3600
+MESSAGE_PREFIX = "bnb-sniper-v1:"
 
 
 def _machine_secret() -> str:
@@ -55,94 +55,56 @@ def _machine_secret() -> str:
     return f"{uuid.getnode():x}-{platform.node()}"
 
 
-def device_id() -> str:
-    return hashlib.sha256(f"bnb-sniper:{_machine_secret()}".encode()).hexdigest()
+def device_code() -> str:
+    digest = hashlib.sha256(f"bnb-sniper:{_machine_secret()}".encode()).hexdigest()[:16].upper()
+    return "-".join(digest[i:i + 4] for i in range(0, 16, 4))
 
 
-def device_label() -> str:
-    return f"{platform.system()} {platform.release()}"[:80]
+def normalize_key(text: str) -> str:
+    return "".join(ch for ch in (text or "") if ch.isalnum() or ch in "+/=-_")
 
 
-@dataclass
-class LicenseStatus:
-    ok: bool
-    reason: str           # ok | device_limit | revoked | invalid | offline | not_configured | bad_answer
-    message: str
-
-
-def verify_token(token: str, signature: str, public_key_b64: str, key: str, device: str,
-                 now: float | None = None) -> bool:
+def key_matches(activation_key: str, code: str, public_key_b64: str) -> bool:
+    """True if this activation key was made by the seller for this device code."""
     try:
+        raw = normalize_key(activation_key).replace("-", "+").replace("_", "/")
+        signature = base64.b64decode(raw + "=" * (-len(raw) % 4))
         public = Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key_b64))
-        public.verify(base64.b64decode(signature), token.encode())
-        payload = json.loads(base64.b64decode(token))
+        public.verify(signature, (MESSAGE_PREFIX + code).encode())
+        return True
     except (InvalidSignature, ValueError, TypeError):
         return False
-    now = time.time() if now is None else now
-    return payload.get("key") == key.strip().upper() and payload.get("device") == device and payload.get("exp", 0) > now
 
 
-class LicenseClient:
-    def __init__(self, server_url: str, public_key: str, license_key: str, cache_path: Path,
-                 app_version: str = "", session=None):
-        self.server_url = server_url.rstrip("/")
-        self.public_key = public_key
-        self.license_key = license_key.strip().upper()
-        self.cache_path = cache_path
-        self.app_version = app_version
-        self.http = session or requests
-        self.device = device_id()
-        self.status = LicenseStatus(False, "not_checked", "")
-        self._checked_at = 0.0
+BLOCKED_MESSAGE = (
+    "This bot is not activated on this device.\n"
+    "Your license is limited to 1 device. To unlock this one, send this device code\n"
+    "to your seller and pay the remaining balance. You will get an activation key.\n"
+    "(Your wallet and funds are not affected.)"
+)
 
-    def _cached_ok(self) -> bool:
+
+def ensure_activated(activation_file: Path, public_key_b64: str, ask=input) -> bool:
+    """Check the saved key; if missing or for another device, show the device
+    code and ask for a key. Returns True when the bot may run."""
+    code = device_code()
+    if activation_file.exists() and key_matches(activation_file.read_text(), code, public_key_b64):
+        return True
+    print()
+    print("=" * 64)
+    print(BLOCKED_MESSAGE)
+    print()
+    print(f"    DEVICE CODE:  {code}")
+    print("=" * 64)
+    while True:
         try:
-            data = json.loads(self.cache_path.read_text())
-            return verify_token(data["token"], data["signature"], self.public_key, self.license_key, self.device)
-        except Exception:
+            typed = ask("Paste your activation key (or press Enter to quit): ")
+        except EOFError:
             return False
-
-    def check(self) -> LicenseStatus:
-        self._checked_at = time.time()
-        if not self.server_url or not self.public_key:
-            self.status = LicenseStatus(False, "not_configured", "Licence non configuree par le vendeur.")
-            return self.status
-        if not self.license_key:
-            self.status = LicenseStatus(False, "invalid", "LICENSE_KEY manquante dans .env (donnee par ton vendeur).")
-            return self.status
-        try:
-            response = self.http.post(
-                f"{self.server_url}/api/v1/activate",
-                json={"key": self.license_key, "device_id": self.device,
-                      "device_label": device_label(), "app_version": self.app_version},
-                timeout=20,
-            )
-            data = response.json()
-        except Exception:
-            if self._cached_ok():
-                self.status = LicenseStatus(True, "ok", "Serveur de licence injoignable : licence en cache encore valide.")
-            else:
-                self.status = LicenseStatus(False, "offline", "Serveur de licence injoignable et pas de licence en cache valide.")
-            return self.status
-        if data.get("status") == "ok":
-            if verify_token(data.get("token", ""), data.get("signature", ""), self.public_key,
-                            self.license_key, self.device):
-                self.cache_path.write_text(json.dumps({"token": data["token"], "signature": data["signature"]}))
-                self.status = LicenseStatus(True, "ok", "Licence valide.")
-            else:
-                self.status = LicenseStatus(False, "bad_answer", "Reponse du serveur de licence non authentique.")
-            return self.status
-        reason = str(data.get("status") or "invalid")
-        if reason in ("device_limit", "revoked", "invalid"):
-            try:
-                self.cache_path.unlink()
-            except FileNotFoundError:
-                pass
-        self.status = LicenseStatus(False, reason, str(data.get("message") or "Licence refusee."))
-        return self.status
-
-    def is_ok(self) -> bool:
-        """For the engine: re-checks every few hours, otherwise answers from memory."""
-        if time.time() - self._checked_at >= RECHECK_SECONDS:
-            self.check()
-        return self.status.ok
+        if not typed.strip():
+            return False
+        if key_matches(typed, code, public_key_b64):
+            activation_file.write_text(normalize_key(typed))
+            print("Activated. Thank you!")
+            return True
+        print("This key does not match this device. Check it, or ask your seller.")

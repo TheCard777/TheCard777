@@ -32,7 +32,6 @@ class Config:
     daily_loss_limit_bnb: float
     poll_seconds: float
     private_key: str = ""
-    license_key: str = ""
 
 
 def _number(raw: dict, key: str, default: float, *, minimum: float = 0.0, allow_zero: bool = True) -> float:
@@ -79,7 +78,6 @@ def load_config(config_path: str | Path = ROOT_DIR / "config.yaml") -> Config:
         daily_loss_limit_bnb=_number(raw, "daily_loss_limit_bnb", 0.05),
         poll_seconds=_number(raw, "poll_seconds", 2, allow_zero=False),
         private_key=clean_secret(os.getenv("PRIVATE_KEY")),
-        license_key=clean_secret(os.getenv("LICENSE_KEY")),
     )
     if config.stop_loss_percent >= 100:
         raise ValueError("'stop_loss_percent' doit etre inferieur a 100.")
@@ -88,6 +86,6 @@ def load_config(config_path: str | Path = ROOT_DIR / "config.yaml") -> Config:
     if not config.dry_run and not _PRIVATE_KEY_RE.match(config.private_key):
         raise ValueError(
             "Mode reel : PRIVATE_KEY manquante ou invalide dans .env (64 caracteres "
-            "hexadecimaux, avec ou sans 0x). Relance ./install.sh."
+            "hexadecimaux, avec ou sans 0x). Relance install.bat."
         )
     return config
