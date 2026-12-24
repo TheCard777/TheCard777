@@ -17,7 +17,7 @@ amount, then sells automatically on take-profit, stop-loss or time limit.
 
 ## Install (Windows)
 
-1. Install Python from python.org (tick **"Add python.exe to PATH"**).
+1. Install **Python 3.13** from python.org (tick **"Add python.exe to PATH"**). Python 3.15 does not work yet.
 2. Extract the zip (right click > Extract all).
 3. Double-click **`install.bat`**. Optionally paste the **private key of a
    wallet dedicated to the bot** (needed only for real trading: create a new

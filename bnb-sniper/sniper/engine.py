@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from sniper import safety
-from sniper.chain import Chain, NewPair
+from sniper.chain import Chain, NewPair, TxResult
 from sniper.config import Config
 from sniper.strategy import Book, Position, exit_reason, liquidity_verdict
 
@@ -19,6 +19,7 @@ GAS_RESERVE_BNB = 0.003      # kept aside for the sell + approve transactions
 MAX_NEW_PAIRS_PER_TICK = 60  # don't fall behind if the node lagged
 HEARTBEAT_SECONDS = 30
 MAX_SELL_ATTEMPTS = 5
+LIQUIDITY_CHECK_SECONDS = 6   # per watched pair, spares the free RPC node
 PAPER_GAS_UNITS = 400_000   # buy + approve + sell, typical on PancakeSwap
 
 
@@ -26,6 +27,7 @@ PAPER_GAS_UNITS = 400_000   # buy + approve + sell, typical on PancakeSwap
 class Watched:
     pair: NewPair
     until: float
+    next_check: float = 0.0
 
 
 class Engine:
@@ -64,12 +66,18 @@ class Engine:
 
     # --- one iteration ------------------------------------------------------
     def tick(self) -> None:
-        self._discover()
+        # Selling what is held comes first, and a network hiccup in one step
+        # never skips the others.
+        for step in (self._manage_positions, self._discover, self._entries_if_allowed,
+                     self._expire_watchlist, self._heartbeat):
+            try:
+                step()
+            except Exception as error:  # noqa: BLE001
+                logger.warning("Probleme reseau/blockchain (%s), on continue : %s", step.__name__.strip("_"), error)
+
+    def _entries_if_allowed(self) -> None:
         if self._can_buy():
             self._try_entries()
-        self._manage_positions()
-        self._expire_watchlist()
-        self._heartbeat()
 
     def run_forever(self, should_stop: Callable[[], bool] = lambda: False) -> None:
         while not should_stop():
@@ -77,7 +85,7 @@ class Engine:
             try:
                 self.tick()
             except Exception as error:  # noqa: BLE001 — a hiccup must not kill the bot
-                logger.warning("Probleme reseau/blockchain, on continue : %s", error)
+                logger.warning("Probleme inattendu, on continue : %s", error)
             elapsed = self.clock() - started
             time.sleep(max(0.2, self.config.poll_seconds - elapsed))
 
@@ -113,6 +121,9 @@ class Engine:
         for token, watched in list(self.watch.items()):
             if len(self.book.positions) >= self.config.max_open_positions:
                 return
+            if self.clock() < watched.next_check:
+                continue
+            watched.next_check = self.clock() + LIQUIDITY_CHECK_SECONDS
             try:
                 liquidity = self.chain.bnb_liquidity(watched.pair)
             except Exception as error:  # noqa: BLE001
@@ -141,13 +152,19 @@ class Engine:
             tx = "simulation"
         else:
             before = self.chain.token_balance(token)
-            result = self.chain.buy(token, amount_bnb, self.config.slippage_percent)
-            if not result.ok:
+            try:
+                result = self.chain.buy(token, amount_bnb, self.config.slippage_percent, verdict.buy_tax or 0.0)
+            except Exception as error:  # noqa: BLE001 — e.g. sent, but the receipt timed out
+                logger.warning("Achat %s : reponse du reseau incertaine (%s), verification du wallet...", symbol, error)
+                result = None
+            if result is not None and not result.ok:
                 logger.warning("Achat %s echoue : %s (tx %s)", symbol, result.detail, result.tx_hash)
                 self._save()
                 return
-            amount = self.chain.token_balance(token) - before
-            tx = result.tx_hash
+            # Whatever the network said, the wallet tells the truth: tokens
+            # that arrived are tracked (and will be sold), never forgotten.
+            amount = self._balance_after_buy(token, before)
+            tx = result.tx_hash if result is not None else "inconnue (verifiee par le solde)"
         if amount <= 0:
             logger.warning("Achat %s : aucun token recu, position ignoree.", symbol)
             self._save()
@@ -163,6 +180,17 @@ class Engine:
             _fmt(verdict.buy_tax), _fmt(verdict.sell_tax), tx,
         )
         self._save()
+
+    def _balance_after_buy(self, token: str, before: int) -> int:
+        for attempt in range(6):
+            try:
+                amount = self.chain.token_balance(token) - before
+                if amount > 0 or attempt == 5:
+                    return amount
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(5)
+        return 0
 
     def _position_value(self, position: Position) -> float:
         value = self.chain.quote_sell(position.token, position.amount)
@@ -191,7 +219,11 @@ class Engine:
             tx = "simulation"
         else:
             before = self.chain.bnb_balance()
-            result = self.chain.sell(position.token, position.amount, self.config.slippage_percent)
+            try:
+                result = self.chain.sell(position.token, position.amount, self.config.slippage_percent,
+                                         position.sell_tax)
+            except Exception as error:  # noqa: BLE001 — revert at gas estimate, node hiccup...
+                result = TxResult(False, "", str(error)[:120])
             if not result.ok:
                 position.sell_failures += 1
                 if position.sell_failures >= MAX_SELL_ATTEMPTS:

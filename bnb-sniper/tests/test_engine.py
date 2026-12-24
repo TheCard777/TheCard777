@@ -58,12 +58,17 @@ class FakeChain:
     def bnb_balance(self):
         return self.bnb
 
-    def buy(self, token, bnb, slippage):
+    def buy(self, token, bnb, slippage, tax=0.0):
+        if getattr(self, 'buy_raises', False):
+            self.buys.append(token)
+            raise TimeoutError('receipt timeout')
         self.buys.append(token)
         self.bnb -= bnb
         return TxResult(True, "0xbuy")
 
-    def sell(self, token, amount, slippage):
+    def sell(self, token, amount, slippage, tax=0.0):
+        if getattr(self, 'sell_raises', False):
+            raise ValueError('execution reverted at gas estimate')
         if not self.sell_ok:
             return TxResult(False, "0xfail", "revert")
         self.sells.append(token)
@@ -105,6 +110,7 @@ def test_waits_for_liquidity_then_buys_and_takes_profit(tmp_path):
     assert "tok" in engine.watch and not engine.book.positions   # no liquidity yet
     chain.liquidity["tok"] = 8
     chain.price["tok"] = 0.01
+    clock.t += 7
     engine.tick()
     assert "tok" in engine.book.positions and engine.book.positions["tok"].paper
     chain.price["tok"] = 0.016  # +60 %
@@ -215,3 +221,78 @@ def test_not_enough_bnb_no_buy(tmp_path):
     chain.price["a"] = 0.01
     engine.tick()
     assert not chain.buys
+
+
+def test_buy_with_network_timeout_is_still_tracked_and_sold(tmp_path):
+    """Tx sent but the receipt timed out: the tokens must not be forgotten."""
+    chain, clock = FakeChain(), Clock()
+    engine = _engine(tmp_path, chain, clock, config=_config(dry_run=False))
+    chain.buy_raises = True
+    chain.add_pair("a")
+    chain.liquidity["a"] = 9
+    chain.price["a"] = 0.01
+    engine.tick()
+    assert "a" in engine.book.positions
+    chain.price["a"] = 0.02
+    engine.tick()
+    assert chain.sells == ["a"]
+
+
+def test_sell_exception_counts_as_failure_and_others_still_sell(tmp_path):
+    chain, clock = FakeChain(), Clock()
+    engine = _engine(tmp_path, chain, clock, config=_config(dry_run=False))
+    for t in ("rug", "good"):
+        chain.add_pair(t)
+        chain.liquidity[t] = 9
+        chain.price[t] = 0.01
+    engine.tick()
+    assert set(engine.book.positions) == {"rug", "good"}
+    original_sell = chain.sell
+
+    def sell(token, amount, slippage, tax=0.0):
+        if token == "rug":
+            raise ValueError("execution reverted")
+        return original_sell(token, amount, slippage, tax)
+
+    chain.sell = sell
+    chain.price["rug"] = 0.001
+    chain.price["good"] = 0.02
+    engine.tick()
+    assert "good" not in engine.book.positions          # not blocked by the rug
+    assert engine.book.positions["rug"].sell_failures == 1
+    for _ in range(MAX_SELL_ATTEMPTS):
+        engine.tick()
+    assert "rug" not in engine.book.positions
+
+
+def test_network_error_in_discovery_does_not_skip_selling(tmp_path):
+    chain, clock = FakeChain(), Clock()
+    engine = _engine(tmp_path, chain, clock)
+    chain.add_pair("a")
+    chain.liquidity["a"] = 9
+    chain.price["a"] = 0.01
+    engine.tick()
+
+    def broken():
+        raise ConnectionError("rpc down")
+
+    chain.pair_count = broken
+    chain.price["a"] = 0.02
+    engine.tick()
+    assert "a" not in engine.book.positions
+
+
+def test_watched_pairs_are_not_polled_every_tick(tmp_path):
+    chain, clock = FakeChain(), Clock()
+    engine = _engine(tmp_path, chain, clock)
+    calls = []
+    original = chain.bnb_liquidity
+    chain.bnb_liquidity = lambda pair: calls.append(pair.token) or original(pair)
+    chain.add_pair("a")
+    engine.tick()
+    engine.tick()
+    engine.tick()
+    assert calls == ["a"]
+    clock.t += 7
+    engine.tick()
+    assert calls == ["a", "a"]

@@ -158,9 +158,11 @@ class Chain:
         ok = receipt.status == 1
         return TxResult(ok, tx_hash.hex(), "" if ok else "transaction annulee par la blockchain (revert)")
 
-    def buy(self, token: str, bnb_amount: float, slippage_percent: float) -> TxResult:
+    def buy(self, token: str, bnb_amount: float, slippage_percent: float, tax_percent: float = 0.0) -> TxResult:
+        # getAmountsOut ignores the token's own tax: leave room for it, or the
+        # swap reverts on every taxed token.
         expected = self.quote_buy(token, bnb_amount)
-        min_out = int(expected * (1 - slippage_percent / 100))
+        min_out = int(expected * max(0.0, 1 - (slippage_percent + tax_percent) / 100))
         call = self.router.functions.swapExactETHForTokensSupportingFeeOnTransferTokens(
             min_out, [self.wbnb, token], self.address, int(time.time()) + 120
         )
@@ -172,12 +174,16 @@ class Chain:
             return None
         return self._send(contract.functions.approve(self.router.address, MAX_UINT256))
 
-    def sell(self, token: str, token_amount: int, slippage_percent: float) -> TxResult:
+    def sell(self, token: str, token_amount: int, slippage_percent: float, tax_percent: float = 0.0) -> TxResult:
+        # Reflection / rebasing tokens: never try to sell more than is held.
+        token_amount = min(token_amount, self.token_balance(token))
+        if token_amount <= 0:
+            return TxResult(False, "", "plus aucun token dans le wallet")
         approval = self.ensure_approved(token, token_amount)
         if approval is not None and not approval.ok:
             return approval
         expected_wei = Web3.to_wei(self.quote_sell(token, token_amount), "ether")
-        min_out = int(expected_wei * (1 - slippage_percent / 100))
+        min_out = int(expected_wei * max(0.0, 1 - (slippage_percent + tax_percent) / 100))
         call = self.router.functions.swapExactTokensForETHSupportingFeeOnTransferTokens(
             token_amount, min_out, [token, self.wbnb], self.address, int(time.time()) + 120
         )

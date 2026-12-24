@@ -17,6 +17,11 @@ logger = logging.getLogger("sniper")
 
 
 def setup_logging() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")  # token names in Chinese, emojis...
+        except Exception:
+            pass
     (ROOT_DIR / "logs").mkdir(exist_ok=True)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S")
     console = logging.StreamHandler(sys.stdout)
