@@ -40,3 +40,23 @@ def test_book_roundtrip_and_daily_loss(tmp_path):
     assert again.seen_tokens == ["0xA"]
     assert again.daily_loss_reached(0.05)
     assert not again.daily_loss_reached(0)  # 0 = no limit
+
+
+def test_trailing_stop_follows_the_top():
+    pos = _pos()
+    pos.peak_pnl = 80.0                     # went up to +80 %
+    # floor = 1.8 * 0.85 = 1.53 -> +53 %
+    assert exit_reason(pos, 0.0160, 10, 0, 25, 60, 20, 15) is None          # +60 % keep
+    assert "stop suiveur" in exit_reason(pos, 0.0152, 10, 0, 25, 60, 20, 15)  # +52 % sell
+
+
+def test_trailing_stop_waits_for_activation():
+    pos = _pos()
+    pos.peak_pnl = 15.0                     # never reached +20 %
+    assert exit_reason(pos, 0.0101, 10, 0, 25, 60, 20, 15) is None
+
+
+def test_stop_loss_still_first():
+    pos = _pos()
+    pos.peak_pnl = 50.0
+    assert "stop loss" in exit_reason(pos, 0.007, 10, 0, 25, 60, 20, 15)

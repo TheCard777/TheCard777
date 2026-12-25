@@ -205,9 +205,17 @@ class Engine:
                 value = 0.0 if self.clock() - position.opened_at > self.config.max_hold_minutes * 60 else None
                 if value is None:
                     continue
+            pnl = position.pnl_percent(value)
+            if pnl > position.peak_pnl:
+                if (self.config.trailing_distance_percent and pnl >= self.config.trailing_activate_percent
+                        and position.peak_pnl < self.config.trailing_activate_percent):
+                    logger.info("Stop suiveur active pour %s (%+.1f%%)", position.symbol, pnl)
+                position.peak_pnl = pnl
+                self._save()
             reason = exit_reason(
                 position, value, self.clock(), self.config.take_profit_percent,
                 self.config.stop_loss_percent, self.config.max_hold_minutes,
+                self.config.trailing_activate_percent, self.config.trailing_distance_percent,
             )
             if reason:
                 self._sell(position, value, reason)

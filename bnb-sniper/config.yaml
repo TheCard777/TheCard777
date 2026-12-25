@@ -21,7 +21,12 @@ max_buy_tax_percent: 10
 max_sell_tax_percent: 10
 
 # Sortie
-take_profit_percent: 50       # vend a +50 %
+# Stop suiveur (seuil automatique) : quand le token a pris +20 %, le seuil de
+# vente suit le meilleur prix atteint et vend si le prix redescend de 15 %
+# sous ce meilleur prix. Ex : monte a +80 % puis redescend -> vend vers +53 %.
+trailing_activate_percent: 20
+trailing_distance_percent: 15  # 0 = desactive
+take_profit_percent: 0         # vente fixe a +X % (0 = aucune, le stop suiveur gere)
 stop_loss_percent: 25         # vend a -25 %
 max_hold_minutes: 60          # vend apres 60 min quoi qu'il arrive
 slippage_percent: 15

@@ -9,7 +9,7 @@ def _config(**over):
     base = dict(
         dry_run=True, rpc_url="x", buy_amount_bnb=0.01, max_open_positions=2, min_liquidity_bnb=5,
         max_liquidity_bnb=0, watch_window_minutes=10, max_buy_tax_percent=10, max_sell_tax_percent=10,
-        take_profit_percent=50, stop_loss_percent=25, max_hold_minutes=60, slippage_percent=15,
+        take_profit_percent=50, stop_loss_percent=25, trailing_activate_percent=20, trailing_distance_percent=0, max_hold_minutes=60, slippage_percent=15,
         daily_loss_limit_bnb=0.05, poll_seconds=2,
     )
     base.update(over)
@@ -296,3 +296,22 @@ def test_watched_pairs_are_not_polled_every_tick(tmp_path):
     clock.t += 7
     engine.tick()
     assert calls == ["a", "a"]
+
+
+def test_trailing_stop_rides_the_pump_then_sells(tmp_path):
+    chain, clock = FakeChain(), Clock()
+    engine = _engine(tmp_path, chain, clock, config=_config(take_profit_percent=0, trailing_distance_percent=15))
+    chain.add_pair("a")
+    chain.liquidity["a"] = 9
+    chain.price["a"] = 0.01
+    engine.tick()
+    assert "a" in engine.book.positions
+    for price in (0.013, 0.02, 0.03):        # +30 %, +100 %, +200 %: keeps holding
+        chain.price["a"] = price
+        engine.tick()
+        assert "a" in engine.book.positions
+    assert engine.book.positions["a"].peak_pnl > 190
+    chain.price["a"] = 0.0254                 # -15.3 % from the top
+    engine.tick()
+    assert "a" not in engine.book.positions
+    assert engine.book.realised_bnb > 0.01   # more than the old fixed +50 %

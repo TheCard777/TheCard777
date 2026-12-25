@@ -39,7 +39,9 @@ To trade for real, set `dry_run: false` in `config.yaml`.
 | `max_open_positions` | max tokens held at once |
 | `min_liquidity_bnb` | pool size needed before buying (lower = more rug pulls) |
 | `max_buy_tax_percent` / `max_sell_tax_percent` | max token tax accepted |
-| `take_profit_percent` / `stop_loss_percent` | automatic sell levels |
+| `stop_loss_percent` | sells if the token drops this much |
+| `trailing_activate_percent` / `trailing_distance_percent` | auto threshold (trailing stop): once up 20 %, the sell level follows the best price and sells if it drops 15 % from the top |
+| `take_profit_percent` | fixed sell level (0 = off, the trailing stop takes the gains) |
 | `max_hold_minutes` | sells after this time no matter what |
 | `daily_loss_limit_bnb` | no more buys today after this loss |
 | `rpc_url` | BNB Chain node (a private node such as NodeReal is faster) |

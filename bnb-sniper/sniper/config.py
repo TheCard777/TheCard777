@@ -32,6 +32,8 @@ class Config:
     daily_loss_limit_bnb: float
     poll_seconds: float
     private_key: str = ""
+    trailing_activate_percent: float = 20.0
+    trailing_distance_percent: float = 15.0
 
 
 def _number(raw: dict, key: str, default: float, *, minimum: float = 0.0, allow_zero: bool = True) -> float:
@@ -71,7 +73,9 @@ def load_config(config_path: str | Path = ROOT_DIR / "config.yaml") -> Config:
         watch_window_minutes=_number(raw, "watch_window_minutes", 10, allow_zero=False),
         max_buy_tax_percent=_number(raw, "max_buy_tax_percent", 10),
         max_sell_tax_percent=_number(raw, "max_sell_tax_percent", 10),
-        take_profit_percent=_number(raw, "take_profit_percent", 50, allow_zero=False),
+        take_profit_percent=_number(raw, "take_profit_percent", 0),
+        trailing_activate_percent=_number(raw, "trailing_activate_percent", 20),
+        trailing_distance_percent=_number(raw, "trailing_distance_percent", 15),
         stop_loss_percent=_number(raw, "stop_loss_percent", 25, allow_zero=False),
         max_hold_minutes=_number(raw, "max_hold_minutes", 60, allow_zero=False),
         slippage_percent=_number(raw, "slippage_percent", 15, allow_zero=False),
@@ -81,6 +85,10 @@ def load_config(config_path: str | Path = ROOT_DIR / "config.yaml") -> Config:
     )
     if config.stop_loss_percent >= 100:
         raise ValueError("'stop_loss_percent' doit etre inferieur a 100.")
+    if config.trailing_distance_percent >= 100:
+        raise ValueError("'trailing_distance_percent' doit etre inferieur a 100.")
+    if not config.take_profit_percent and not config.trailing_distance_percent:
+        raise ValueError("Mets au moins take_profit_percent ou trailing_distance_percent (sinon le bot ne prend jamais ses gains).")
     if config.slippage_percent >= 50:
         raise ValueError("'slippage_percent' est beaucoup trop haut (max 49).")
     if not config.dry_run and not _PRIVATE_KEY_RE.match(config.private_key):

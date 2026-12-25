@@ -21,19 +21,31 @@ class Position:
     buy_tx: str = ""
     sell_tax: float = 0.0  # % taken by the token on sale (from the safety check)
     sell_failures: int = 0
+    peak_pnl: float = 0.0  # best result seen so far, in % (for the trailing stop)
 
     def pnl_percent(self, value_bnb: float) -> float:
         return (value_bnb / self.cost_bnb - 1) * 100 if self.cost_bnb > 0 else 0.0
 
 
 def exit_reason(position: Position, value_bnb: float, now: float, take_profit: float,
-                stop_loss: float, max_hold_minutes: float) -> str | None:
-    """Why this position must be sold now, or None to keep holding."""
+                stop_loss: float, max_hold_minutes: float, trailing_activate: float = 0.0,
+                trailing_distance: float = 0.0) -> str | None:
+    """Why this position must be sold now, or None to keep holding.
+
+    Trailing stop (auto threshold): once the position has been up by
+    `trailing_activate` %, the exit level follows the best price seen and
+    sells if the price falls `trailing_distance` % below that best price.
+    take_profit 0 = no fixed take profit (the trailing stop handles gains).
+    """
     pnl = position.pnl_percent(value_bnb)
-    if pnl >= take_profit:
-        return f"prise de profit ({pnl:+.1f}%)"
     if pnl <= -stop_loss:
         return f"stop loss ({pnl:+.1f}%)"
+    if trailing_distance and position.peak_pnl >= trailing_activate:
+        floor = ((1 + position.peak_pnl / 100) * (1 - trailing_distance / 100) - 1) * 100
+        if pnl <= floor:
+            return f"stop suiveur ({pnl:+.1f}%, meilleur {position.peak_pnl:+.1f}%)"
+    if take_profit and pnl >= take_profit:
+        return f"prise de profit ({pnl:+.1f}%)"
     if now - position.opened_at >= max_hold_minutes * 60:
         return f"duree max atteinte ({pnl:+.1f}%)"
     return None
